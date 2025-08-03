@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Remove Pages from PDF</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(to right, #f1f1f1, #dce3f5);
+      color: #333;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: linear-gradient(to right, #182848, #4b6cb7);
+      color: white;
+      padding: 20px 0;
+      text-align: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 2rem;
+    }
+
+    main {
+      flex-grow: 1;
+      padding: 30px 20px;
+      max-width: 1100px;
+      margin: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    input[type="file"] {
+      padding: 12px 20px;
+      margin-bottom: 30px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      background-color: #fff;
+      font-size: 16px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+
+    #preview-container {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 20px;
+      width: 100%;
+      justify-items: center;
+    }
+
+    .page-preview {
+      background: white;
+      border-radius: 10px;
+      padding: 10px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+      text-align: center;
+      transition: transform 0.2s ease;
+      width: 160px;
+    }
+
+    .page-preview:hover {
+      transform: translateY(-3px);
+    }
+
+    .page-preview canvas {
+      width: 100%;
+      height: auto;
+      border-radius: 4px;
+    }
+
+    .page-preview label {
+      display: block;
+      margin-top: 8px;
+      font-size: 14px;
+    }
+
+    button {
+      margin: 40px auto 0;
+      padding: 14px 28px;
+      font-size: 17px;
+      background: linear-gradient(to right, #4b6cb7, #182848);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      transition: background 0.3s ease;
+    }
+
+    button:disabled {
+      background: #aaa;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    button:hover:not(:disabled) {
+      background: linear-gradient(to right, #5a78d2, #1c2d55);
+    }
+
+    footer {
+      text-align: center;
+      font-size: 14px;
+      color: #777;
+      padding: 20px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>PDF Page Remover Tool</h1>
+  </header>
+
+  <main>
+    <input type="file" id="pdf-upload" accept="application/pdf" />
+    <div id="preview-container"></div>
+    <button id="download-btn" disabled>Download Final PDF</button>
+  </main>
+
+  <footer>
+    &copy; 2025 | Made with ❤️ using JavaScript & PDF-Lib
+  </footer>
+
+  <!-- PDF.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+  <!-- pdf-lib -->
+  <script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
+
+  <script>
+    const fileInput = document.getElementById('pdf-upload');
+    const previewContainer = document.getElementById('preview-container');
+    const downloadBtn = document.getElementById('download-btn');
+    let originalPdfBytes = null;
+
+    fileInput.addEventListener('change', async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      previewContainer.innerHTML = '';
+      downloadBtn.disabled = true;
+
+      const fileReader = new FileReader();
+      fileReader.onload = async function () {
+        originalPdfBytes = new Uint8Array(this.result);
+        const loadingTask = pdfjsLib.getDocument({ data: originalPdfBytes });
+        const pdf = await loadingTask.promise;
+
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: 0.5 });
+
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          canvas.height = viewport.height;
+          canvas.width = viewport.width;
+
+          await page.render({ canvasContext: context, viewport }).promise;
+
+          const container = document.createElement('div');
+          container.className = 'page-preview';
+          container.innerHTML = `
+            <canvas></canvas>
+            <label>
+              <input type="checkbox" data-page="${i - 1}" />
+              Remove Page ${i}
+            </label>
+          `;
+          container.querySelector('canvas').replaceWith(canvas);
+          previewContainer.appendChild(container);
+        }
+
+        downloadBtn.disabled = false;
+      };
+
+      fileReader.readAsArrayBuffer(file);
+    });
+
+    downloadBtn.addEventListener('click', async () => {
+      const removeIndexes = Array.from(
+        document.querySelectorAll('input[type="checkbox"]:checked')
+      ).map(cb => parseInt(cb.dataset.page));
+
+      const pdfDoc = await PDFLib.PDFDocument.load(originalPdfBytes);
+      const pageCount = pdfDoc.getPageCount();
+      const newPdfDoc = await PDFLib.PDFDocument.create();
+
+      for (let i = 0; i < pageCount; i++) {
+        if (!removeIndexes.includes(i)) {
+          const [copiedPage] = await newPdfDoc.copyPages(pdfDoc, [i]);
+          newPdfDoc.addPage(copiedPage);
+        }
+      }
+
+      const finalPdfBytes = await newPdfDoc.save();
+      const blob = new Blob([finalPdfBytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'modified.pdf';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>
